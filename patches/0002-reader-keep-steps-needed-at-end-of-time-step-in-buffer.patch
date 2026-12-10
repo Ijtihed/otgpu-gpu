@@ -1,0 +1,39 @@
+From cea72f73c0dd820406fbfd916a65ef993c5294c7 Mon Sep 17 00:00:00 2001
+From: Ijtihed <ijtihedk@gmail.com>
+Date: Fri, 13 Nov 2026 04:22:05 +0200
+Subject: [PATCH] reader: keep the hydro steps needed at the end of the model
+ time step in the buffer
+
+---
+ oceantracker/reader/_base_all_readers.py | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/oceantracker/reader/_base_all_readers.py b/oceantracker/reader/_base_all_readers.py
+index 05cd8fe8..6c7b4ad0 100644
+--- a/oceantracker/reader/_base_all_readers.py
++++ b/oceantracker/reader/_base_all_readers.py
+@@ -690,13 +690,17 @@ class _BaseReader(ParameterBaseClass):
+ 
+ 
+     def are_time_steps_in_buffer(self, time_sec):
+-        # check if next two steps of remaining  hindcast time steps required to run  are in the buffer
++        # check that the hindcast steps around time_sec and around the end of the model time step started at
++        # time_sec are in the buffer (the end can lie in the next hydro interval if time_step does not divide it)
+         bi = self.info['buffer_info']
+         model_dir = si.run_info.model_direction
+ 
+-        # get hindcast time step at current time
+-        nt_hindcast = self.time_to_hydro_model_index(time_sec)
+-        return nt_hindcast in bi['time_steps_in_buffer'] and nt_hindcast + model_dir in bi['time_steps_in_buffer']
++        needed = set()
++        for t in (time_sec, time_sec + model_dir * si.settings.time_step):
++            nt_hindcast = self.time_to_hydro_model_index(t)
++            needed.update((nt_hindcast, nt_hindcast + model_dir))
++        needed = {nt for nt in needed if 0 <= nt < self.info['total_time_steps']}
++        return needed.issubset(bi['time_steps_in_buffer'])
+ 
+     def detect_lonlat_grid(self):
+         params = self.params
+-- 
+2.47.3
+

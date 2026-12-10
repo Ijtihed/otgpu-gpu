@@ -1,0 +1,49 @@
+From: Ijtihed <ijtihedk@gmail.com>
+Subject: [PATCH] reader: index the tide by ring-buffer slot in the sigma regrid
+
+After a ring-buffer refill, _vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma used the tide of a different
+time step than the one being regridded, so results depended on time_buffer_size (3D LSC/S-layer grids regridded
+to sigma). Pass the buffer index of the step being read and use that slot of the tide field.
+---
+diff --git a/oceantracker/reader/_base_all_readers.py b/oceantracker/reader/_base_all_readers.py
+index 05cd8fe8..d5ad3ba7 100644
+--- a/oceantracker/reader/_base_all_readers.py
++++ b/oceantracker/reader/_base_all_readers.py
+@@ -460,7 +460,7 @@ class _BaseReader(ParameterBaseClass):
+             if params['regrid_z_to_sigma_levels']:
+                 # applies to LSC and Slayer grids if requested (the default)
+                 reader_util.ensure_velocity_at_bottom_is_zero_ragged_bottom(data, self.grid['bottom_interface_index']) # zero bottom before regrid
+-                data = self._vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma('water_velocity', data)
++                data = self._vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma('water_velocity', data, buffer_index)
+ 
+             # ensure vel at bottom is zero
+             if info['vert_grid_type'] in [si.vertical_grid_types.LSC, si.vertical_grid_types.Zfixed]:
+@@ -566,7 +566,7 @@ class _BaseReader(ParameterBaseClass):
+             data =  self.read_field_data(name, field, nt_available)
+ 
+             if field.is3D() and params['regrid_z_to_sigma_levels']:
+-                data = self._vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma(name, data)
++                data = self._vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma(name, data, buffer_index)
+ 
+             # insert data
+             field.data[buffer_index, ...] = data
+@@ -652,7 +652,9 @@ class _BaseReader(ParameterBaseClass):
+         # get preloaded times at given time steps
+         return  self.info['time_coord'][nt_hindcast]
+ 
+-    def _vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma(self, name, data):
++    def _vertical_regrid_Slayer_or_LSC_grid_to_uniform_sigma(self, name, data, buffer_index):
++        # data[k] is hydro time step nt_available[k], held in ring-buffer slot buffer_index[k]; the bottom-cell
++        # log-layer adjustment needs the tide at that same time, i.e. tide ring-buffer slot buffer_index[k]
+         grid = self.grid
+         fields = self.fields
+ 
+@@ -663,7 +665,7 @@ class _BaseReader(ParameterBaseClass):
+         data_out = hydromodel_grid_transforms.interp_4D_field_to_fixed_sigma_values(
+                             grid['z_interface_fractions'], grid['bottom_interface_index'],
+                             grid['sigma_interface'],
+-                            fields['water_depth'].data, fields['tide'].data,
++                            fields['water_depth'].data, fields['tide'].data[buffer_index],
+                             si.settings.z0, si.settings.minimum_total_water_depth,
+                             data, out,
+                             name == 'water_velocity')
